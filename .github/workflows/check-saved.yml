@@ -1,0 +1,30 @@
+name: Check saved runs
+on: push
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          python -m pip install .
+          python -m unittest discover -v
+      - name: Verify the walkthrough
+        run: |
+          cd "$(mktemp -d)"
+          rundelta record -- python -c "print('alpha')"
+          rundelta record -- python -c "print('beta')"
+          rundelta history | tee ../before-$$
+          rundelta diff 1 2 | tee ../forward-$$
+          rundelta diff 2 1 | tee ../reverse-$$
+          rundelta history | tee ../after-$$
+          cmp ../before-$$ ../after-$$
+          for file in ../forward-$$ ../reverse-$$; do
+            grep -q alpha "$file"
+            grep -q beta "$file"
+          done
+          cat ../before-$$ ../forward-$$ ../reverse-$$ ../after-$$ | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
