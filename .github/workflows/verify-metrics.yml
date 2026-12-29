@@ -1,0 +1,35 @@
+name: Verify metric probes
+on: push
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          python -m pip install .
+          python -m unittest discover -v
+      - run: |
+          work=$(mktemp -d)
+          mkdir "$work/examples"
+          cp examples/metrics.py "$work/examples/"
+          cd "$work"
+          python examples/metrics.py linear > linear.txt
+          python examples/metrics.py binary > binary.txt
+          cmp linear.txt binary.txt
+          grep -Fx 'Found 15 at index 14' linear.txt
+          rundelta record --metrics metrics.json -- python examples/metrics.py linear
+          python -c 'import json; assert json.load(open("metrics.json")) == {"probes": 15}'
+          rundelta compare -- python examples/metrics.py binary > comparison.txt
+          python -c 'import json; assert json.load(open("metrics.json")) == {"probes": 4}'
+          status=0
+          rundelta compare --fail-on-change -- python examples/metrics.py binary > check.txt 2>&1 || status=$?
+          cat check.txt
+          test "$status" = 1
+          grep -q probes check.txt
+          echo "exit status: $status" >> check.txt
+          cat linear.txt comparison.txt check.txt | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
